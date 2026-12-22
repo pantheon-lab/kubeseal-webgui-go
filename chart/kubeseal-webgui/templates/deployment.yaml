@@ -130,9 +130,7 @@ spec:
               value: "/kubeseal-webgui/clusters/clusters.json"
             {{- end }}
             {{- if .Values.basicAuth.enabled }}
-            {{- if not .Values.basicAuth.existingSecret }}
-            {{- fail "basicAuth.existingSecret is required when basicAuth.enabled=true" }}
-            {{- end }}
+            {{- if .Values.basicAuth.existingSecret }}
             - name: BASIC_AUTH_USER
               valueFrom:
                 secretKeyRef:
@@ -143,6 +141,14 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.basicAuth.existingSecret | quote }}
                   key: {{ .Values.basicAuth.passwordKey | quote }}
+            {{- else if and .Values.basicAuth.username .Values.basicAuth.passwordHash }}
+            - name: BASIC_AUTH_USER
+              value: {{ .Values.basicAuth.username | quote }}
+            - name: BASIC_AUTH_PASSWORD_HASH
+              value: {{ .Values.basicAuth.passwordHash | quote }}
+            {{- else }}
+            {{- fail "basicAuth.enabled=true requires either basicAuth.existingSecret or both basicAuth.username and basicAuth.passwordHash" }}
+            {{- end }}
             {{- end }}
             {{- range $key, $value := .Values.extraEnv }}
             - name: {{ $key }}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pantheon-lab/kubeseal-webgui-go/internal/auth"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/crypto"
 )
 
@@ -59,8 +60,9 @@ type Config struct {
 	EnableSealedSecretImp bool
 	APIURL                string
 
-	BasicAuthUser     string
-	BasicAuthPassword string
+	BasicAuthUser         string
+	BasicAuthPassword     string
+	BasicAuthPasswordHash string
 
 	Version string
 }
@@ -188,8 +190,20 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (*Config
 
 	basicUser := get("BASIC_AUTH_USER", "")
 	basicPass := get("BASIC_AUTH_PASSWORD", "")
-	if (basicUser == "") != (basicPass == "") {
-		return nil, fmt.Errorf("BASIC_AUTH_USER and BASIC_AUTH_PASSWORD must both be set or both be empty")
+	basicPassHash := strings.TrimSpace(get("BASIC_AUTH_PASSWORD_HASH", ""))
+	if basicPass != "" && basicPassHash != "" {
+		return nil, fmt.Errorf("BASIC_AUTH_PASSWORD and BASIC_AUTH_PASSWORD_HASH are mutually exclusive")
+	}
+	if basicUser == "" && (basicPass != "" || basicPassHash != "") {
+		return nil, fmt.Errorf("BASIC_AUTH_USER must be set when BASIC_AUTH_PASSWORD or BASIC_AUTH_PASSWORD_HASH is set")
+	}
+	if basicUser != "" && basicPass == "" && basicPassHash == "" {
+		return nil, fmt.Errorf("BASIC_AUTH_PASSWORD or BASIC_AUTH_PASSWORD_HASH must be set when BASIC_AUTH_USER is set")
+	}
+	if basicPassHash != "" {
+		if _, err := auth.ParsePasswordHash(basicPassHash); err != nil {
+			return nil, fmt.Errorf("invalid BASIC_AUTH_PASSWORD_HASH: %w", err)
+		}
 	}
 
 	listenAddr := strings.TrimSpace(get("LISTEN_ADDR", DefaultListenAddr))
@@ -225,6 +239,7 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (*Config
 		APIURL:                strings.TrimSpace(get("API_URL", "")),
 		BasicAuthUser:         basicUser,
 		BasicAuthPassword:     basicPass,
+		BasicAuthPasswordHash: basicPassHash,
 		Version:               version,
 	}, nil
 }

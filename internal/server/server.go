@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pantheon-lab/kubeseal-webgui-go/internal/auth"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/cluster"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/config"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/crypto"
@@ -35,6 +34,7 @@ type Server struct {
 	cfg        *config.Config
 	store      *cluster.Store
 	k8sClient  k8s.Resolver
+	authVerify *auth.Verifier
 	logger     *slog.Logger
 	handler    http.Handler
 	cspHeader  string
@@ -58,10 +58,19 @@ func New(cfg *config.Config, store *cluster.Store, k8sClient k8s.Resolver, logge
 		connectSrc += " " + o
 	}
 
+	var authVerifier *auth.Verifier
+	if cfg.BasicAuthUser != "" {
+		authVerifier, err = auth.NewVerifier(cfg.BasicAuthUser, cfg.BasicAuthPassword, cfg.BasicAuthPasswordHash)
+		if err != nil {
+			return nil, fmt.Errorf("configure basic auth: %w", err)
+		}
+	}
+
 	s := &Server{
 		cfg:        cfg,
 		store:      store,
 		k8sClient:  k8sClient,
+		authVerify: authVerifier,
 		logger:     logger,
 		corsOrigin: corsMap,
 		cspHeader: "default-src 'self'; " +
@@ -555,12 +564,9 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 }
 
 func (s *Server) basicAuthMiddleware(next http.Handler) http.Handler {
-	if s.cfg.BasicAuthUser == "" {
+	if s.authVerify == nil {
 		return next
 	}
-	// Compare fixed-length SHA-256 digests in constant time so credential length is not leaked.
-	wantUserHash := sha256.Sum256([]byte(s.cfg.BasicAuthUser))
-	wantPassHash := sha256.Sum256([]byte(s.cfg.BasicAuthPassword))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Allow exact kubelet probe endpoints without credentials.
@@ -569,11 +575,7 @@ func (s *Server) basicAuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		user, pass, ok := r.BasicAuth()
-		gotUserHash := sha256.Sum256([]byte(user))
-		gotPassHash := sha256.Sum256([]byte(pass))
-		userMatch := subtle.ConstantTimeCompare(gotUserHash[:], wantUserHash[:]) == 1
-		passMatch := subtle.ConstantTimeCompare(gotPassHash[:], wantPassHash[:]) == 1
-		if !ok || !userMatch || !passMatch {
+		if !ok || !s.authVerify.Verify(user, pass) {
 			w.Header().Set("WWW-Authenticate", `Basic realm="kubeseal-webgui"`)
 			s.writeError(w, r, http.StatusUnauthorized, "Authentication required.")
 			return

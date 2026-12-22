@@ -116,6 +116,7 @@ API contracts are drop-in compatible with `Jaydee94/kubeseal-webgui`:
 | `MAX_BODY_BYTES` | `10485760` | Maximum HTTP request body size (10 MiB) |
 | `MAX_FILE_SIZE_BYTES` | `1048576` | Maximum per-entry value/file size (1 MiB) |
 | `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` | `""` | Optional built-in HTTP Basic Auth (probes bypass auth) |
+| `BASIC_AUTH_PASSWORD_HASH` | `""` | Salted PBKDF2-SHA256 hash (`pbkdf2-sha256$<iter>$<salt>$<dk>`, generate via `kubeseal-webgui -hash-password`) |
 | `MOCK_ENABLED` | `false` | Run with ephemeral in-memory cert & mock cluster data |
 
 ## Testing

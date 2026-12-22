@@ -45,13 +45,20 @@ limits:
   maxBodyBytes: 10485760    # 10 MiB
   maxFileSizeBytes: 1048576 # 1 MiB
 
-# Optional built-in HTTP Basic Auth (prefer referencing an existing Secret).
+# Optional built-in HTTP Basic Auth.
+# Supports either:
+#   1) An existing Kubernetes Secret (`existingSecret`) containing `username` + `password`, OR
+#   2) A username + salted PBKDF2-SHA256 hash (`username` + `passwordHash`, generated via
+#      `kubeseal-webgui -hash-password`) so no plaintext secret is needed in GitOps values.
 basicAuth:
   enabled: false
-  # Name of an existing Secret containing keys `username` and `password`.
+  # Option 1: Kubernetes Secret / SealedSecret
   existingSecret: ""
   usernameKey: username
   passwordKey: password
+  # Option 2: Non-plaintext salted PBKDF2-SHA256 hash (pbkdf2-sha256$<iter>$<salt>$<hash>)
+  username: ""
+  passwordHash: ""
 
 # Additional environment variables as a map of KEY: VALUE.
 extraEnv: {}

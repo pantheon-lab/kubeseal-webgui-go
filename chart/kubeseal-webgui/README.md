@@ -45,7 +45,7 @@ helm upgrade --install kubeseal-webgui ./chart/kubeseal-webgui \
 | `sealedSecrets.cert` | `""` | Inline PEM certificate when `autoFetchCert=false` |
 | `sealedSecrets.certs` | `[]` | Multi-cluster list (`name`, `cert`, optional `inCluster: true`) |
 | `serviceAccount.automountServiceAccountToken` | `auto` | Automatically `false` when no Kubernetes API access is needed (or explicit `true`/`false`) |
-| `basicAuth.enabled` | `false` | Enable built-in HTTP Basic Auth backed by `basicAuth.existingSecret` |
+| `basicAuth.enabled` | `false` | Enable built-in HTTP Basic Auth (`existingSecret` OR `username` + PBKDF2 `passwordHash`) |
 | `ingress.enabled` | `false` | Create a Kubernetes `Ingress` |
 | `route.enabled` | `false` | Create an OpenShift `Route` |
 | `rbac.create` | `true` | Create least-privilege `ClusterRole` / `ClusterRoleBinding` |

@@ -3,14 +3,18 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/pantheon-lab/kubeseal-webgui-go/internal/auth"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/cluster"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/config"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/k8s"
@@ -21,6 +25,26 @@ import (
 var version = "dev"
 
 func main() {
+	hashPassword := flag.Bool("hash-password", false, "Read a password from stdin and output a salted PBKDF2-SHA256 hash for BASIC_AUTH_PASSWORD_HASH")
+	flag.Parse()
+
+	if *hashPassword {
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "kubeseal-webgui: read stdin: %v\n", err)
+			os.Exit(1)
+		}
+		pw := strings.TrimRight(string(raw), "\r\n")
+		clear(raw)
+		encoded, err := auth.HashPassword(pw, auth.DefaultIterations)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "kubeseal-webgui: hash password: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(encoded)
+		return
+	}
+
 	if err := run(); err != nil {
 		fmt.Fprintf(os.Stderr, "kubeseal-webgui: %v\n", err)
 		os.Exit(1)

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pantheon-lab/kubeseal-webgui-go/internal/auth"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/cluster"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/config"
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/crypto"
@@ -232,5 +233,32 @@ func TestBasePathAndBasicAuth(t *testing.T) {
 	srv.ServeHTTP(rAuth, req)
 	if rAuth.Code != http.StatusOK {
 		t.Fatalf("GET /kubeseal/config.json with auth expected 200, got %d", rAuth.Code)
+	}
+}
+
+func TestPBKDF2BasicAuth(t *testing.T) {
+	hash, err := auth.HashPassword("my-pbkdf2-password", auth.MinIterations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, _ := newTestServer(t, func(c *config.Config) {
+		c.BasicAuthUser = "admin"
+		c.BasicAuthPasswordHash = hash
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/config.json", nil)
+	req.SetBasicAuth("admin", "my-pbkdf2-password")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with valid PBKDF2 Basic Auth, got %d", rec.Code)
+	}
+
+	bad := httptest.NewRequest(http.MethodGet, "/config.json", nil)
+	bad.SetBasicAuth("admin", "wrong-password")
+	recBad := httptest.NewRecorder()
+	srv.ServeHTTP(recBad, bad)
+	if recBad.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 with wrong PBKDF2 Basic Auth, got %d", recBad.Code)
 	}
 }
