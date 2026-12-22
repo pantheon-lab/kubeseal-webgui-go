@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
@@ -479,15 +480,27 @@ func (sr *statusRecorder) Write(p []byte) (int, error) {
 	return n, err
 }
 
+func (s *Server) isHealthProbePath(path string) bool {
+	if path == "/healthz" || path == "/readyz" {
+		return true
+	}
+	if s.cfg.BasePath != "" && s.cfg.BasePath != "/" {
+		if path == s.cfg.BasePath+"/healthz" || path == s.cfg.BasePath+"/readyz" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) accessLogMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 
-		// Suppress noisy successful healthcheck probes.
+		// Suppress noisy successful healthcheck probes (exact paths only).
 		if r.Method == http.MethodGet &&
-			(strings.HasSuffix(r.URL.Path, "/healthz") || strings.HasSuffix(r.URL.Path, "/readyz")) &&
+			s.isHealthProbePath(r.URL.Path) &&
 			rec.status >= 200 && rec.status < 300 {
 			return
 		}
@@ -545,19 +558,21 @@ func (s *Server) basicAuthMiddleware(next http.Handler) http.Handler {
 	if s.cfg.BasicAuthUser == "" {
 		return next
 	}
-	wantUser := []byte(s.cfg.BasicAuthUser)
-	wantPass := []byte(s.cfg.BasicAuthPassword)
+	// Compare fixed-length SHA-256 digests in constant time so credential length is not leaked.
+	wantUserHash := sha256.Sum256([]byte(s.cfg.BasicAuthUser))
+	wantPassHash := sha256.Sum256([]byte(s.cfg.BasicAuthPassword))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Allow kubelet probes without credentials.
-		if r.Method == http.MethodGet &&
-			(strings.HasSuffix(r.URL.Path, "/healthz") || strings.HasSuffix(r.URL.Path, "/readyz")) {
+		// Allow exact kubelet probe endpoints without credentials.
+		if r.Method == http.MethodGet && s.isHealthProbePath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		user, pass, ok := r.BasicAuth()
-		userMatch := subtle.ConstantTimeCompare([]byte(user), wantUser) == 1
-		passMatch := subtle.ConstantTimeCompare([]byte(pass), wantPass) == 1
+		gotUserHash := sha256.Sum256([]byte(user))
+		gotPassHash := sha256.Sum256([]byte(pass))
+		userMatch := subtle.ConstantTimeCompare(gotUserHash[:], wantUserHash[:]) == 1
+		passMatch := subtle.ConstantTimeCompare(gotPassHash[:], wantPassHash[:]) == 1
 		if !ok || !userMatch || !passMatch {
 			w.Header().Set("WWW-Authenticate", `Basic realm="kubeseal-webgui"`)
 			s.writeError(w, r, http.StatusUnauthorized, "Authentication required.")

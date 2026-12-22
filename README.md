@@ -22,7 +22,8 @@ Built for locked-down or air-gapped production clusters where operators do not h
 - **Secret memory hygiene**: Ephemeral AES-256 session keys and decoded cleartext buffers are explicitly wiped via `clear()` immediately after sealing. Cleartext secret values are never logged at any log level.
 - **Hardened container**: `FROM scratch` with `USER 65532:65532`, no shell, no package manager, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile: RuntimeDefault`.
 - **HTTP hardening**: Strict CSP (`default-src 'self'; script-src 'self'; style-src 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on API responses, request body size caps, `X-Request-ID` correlation, linear-time RFC 1123 validation, and optional constant-time HTTP Basic Auth.
-- **Zero-RBAC cert auto-fetch**: Fetches `/v1/cert.pem` directly from the in-cluster `sealed-secrets-controller` ClusterIP service, with automatic fallback to the Kubernetes API server service proxy.
+- **Flexible cert auto-fetch & pinning**: Fetches `/v1/cert.pem` directly from the in-cluster `sealed-secrets-controller` ClusterIP service (`direct`), exclusively over the TLS-authenticated Kubernetes API server proxy (`k8s-proxy`), or `auto` fallback, with optional SHA-256 fingerprint pinning (`KUBESEAL_CERT_FINGERPRINT`) verified on startup and every refresh.
+- **Least-privilege pod defaults**: Automatically sets `automountServiceAccountToken: false` and omits all `ClusterRole`/`ClusterRoleBinding` manifests when namespace listing, SealedSecret import, and K8s proxy cert fetch are not enabled.
 
 ## Features
 
@@ -101,6 +102,8 @@ API contracts are drop-in compatible with `Jaydee94/kubeseal-webgui`:
 | `ENABLE_NAMESPACE_LISTING` | `true` | Enable `GET /namespaces` and namespace picker |
 | `ENABLE_EXISTING_SEALED_SECRET_LOADING` | `false` | Enable `GET /sealed-secrets/{namespace}` |
 | `KUBESEAL_AUTOFETCH` | `false` | Fetch controller public certificate in-memory at startup |
+| `KUBESEAL_AUTOFETCH_METHOD` | `auto` | Auto-fetch transport: `auto`, `direct`, or `k8s-proxy` (TLS-authenticated K8s API proxy) |
+| `KUBESEAL_CERT_FINGERPRINT` | `""` | Optional expected SHA-256 fingerprint (hex or colon-hex) to pin the active certificate |
 | `KUBESEAL_CONTROLLER_NAME` | `sealed-secrets-controller` | Controller Kubernetes Service name |
 | `KUBESEAL_CONTROLLER_NAMESPACE` | `kube-system` | Controller namespace |
 | `KUBESEAL_CONTROLLER_PORT` | `8080` | Controller HTTP port |

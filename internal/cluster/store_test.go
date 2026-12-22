@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/pantheon-lab/kubeseal-webgui-go/internal/config"
+	"github.com/pantheon-lab/kubeseal-webgui-go/internal/crypto"
+	"github.com/pantheon-lab/kubeseal-webgui-go/internal/k8s"
 )
 
 func makeCertPEM(t *testing.T, cn string) []byte {
@@ -123,5 +125,64 @@ func TestStoreMultiClusterFile(t *testing.T) {
 	}
 	if _, err := store.Get("unknown"); err == nil {
 		t.Fatalf("expected error for unknown cluster")
+	}
+}
+
+type fakeProxyResolver struct {
+	pemBytes []byte
+	called   atomic.Int32
+}
+
+func (f *fakeProxyResolver) ListNamespaces(_ context.Context) ([]string, error) { return nil, nil }
+func (f *fakeProxyResolver) ListSealedSecrets(_ context.Context, _ string) ([]k8s.ExistingSealedSecret, error) {
+	return nil, nil
+}
+func (f *fakeProxyResolver) FetchControllerCertViaProxy(_ context.Context, _, _, _ string) ([]byte, error) {
+	f.called.Add(1)
+	return f.pemBytes, nil
+}
+
+func TestStoreFingerprintPinningAndProxyMode(t *testing.T) {
+	cert1 := makeCertPEM(t, "pinned-v1")
+	cert2 := makeCertPEM(t, "unpinned-v2")
+	info1, err := crypto.ParsePublicCertPEM(cert1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. k8s-proxy mode exclusively uses k8s API proxy and enforces pinned fingerprint.
+	proxy := &fakeProxyResolver{pemBytes: cert1}
+	cfg := &config.Config{
+		AutoFetch:           true,
+		AutoFetchMethod:     "k8s-proxy",
+		ControllerName:      "sealed-secrets-controller",
+		ControllerNamespace: "kube-system",
+		ControllerPort:      "8080",
+		CertFingerprint:     info1.Fingerprint,
+	}
+	store, err := NewStore(context.Background(), cfg, proxy, slog.Default())
+	if err != nil {
+		t.Fatalf("NewStore k8s-proxy with matching pin: %v", err)
+	}
+	if proxy.called.Load() != 1 {
+		t.Fatalf("expected proxy resolver called once, got %d", proxy.called.Load())
+	}
+
+	// Refresh returning a different cert must be rejected and keep original pinned cert.
+	proxy.pemBytes = cert2
+	if err := store.RefreshInClusterCert(context.Background()); err == nil {
+		t.Fatalf("expected RefreshInClusterCert to reject unpinned cert rotation")
+	}
+	cur, _ := store.Get("")
+	if cur.Cert.Fingerprint != info1.Fingerprint {
+		t.Fatalf("expected original pinned cert to remain active")
+	}
+
+	// Startup with mismatched pin must fail fast.
+	badCfg := *cfg
+	badCfg.CertFingerprint = "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
+	proxy.pemBytes = cert1
+	if _, err := NewStore(context.Background(), &badCfg, proxy, slog.Default()); err == nil {
+		t.Fatalf("expected NewStore to fail on fingerprint mismatch")
 	}
 }

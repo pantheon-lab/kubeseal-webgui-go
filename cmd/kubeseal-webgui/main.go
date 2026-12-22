@@ -42,6 +42,8 @@ func run() error {
 		"listen_addr", cfg.ListenAddr,
 		"base_path", cfg.BasePath,
 		"auto_fetch", cfg.AutoFetch,
+		"auto_fetch_method", cfg.AutoFetchMethod,
+		"cert_fingerprint_pinned", cfg.CertFingerprint != "",
 		"mock_enabled", cfg.MockEnabled,
 		"namespace_listing", cfg.EnableNamespaceList,
 		"sealed_secret_import", cfg.EnableSealedSecretImp,

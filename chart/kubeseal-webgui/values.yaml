@@ -60,6 +60,10 @@ extraEnv: {}
 sealedSecrets:
   # Fetch the controller public certificate in-memory on startup (and refresh periodically).
   autoFetchCert: true
+  # Transport for auto-fetching the cert: "auto" (direct HTTP + K8s proxy fallback),
+  # "direct" (ClusterIP HTTP only; pairs with automountServiceAccountToken=false), or
+  # "k8s-proxy" (TLS-authenticated Kubernetes API server proxy only; requires rbac.createServiceProxyRole=true).
+  autoFetchMethod: auto
   controllerName: sealed-secrets-controller
   controllerNamespace: kube-system
   controllerPort: 8080
@@ -67,6 +71,9 @@ sealedSecrets:
   controllerUrl: ""
   # Background refresh interval for auto-fetched certs (e.g. "1h", or "0" to disable).
   certRefreshInterval: "1h"
+  # Optional expected SHA-256 fingerprint of the active cluster certificate (hex or colon-hex).
+  # If set, startup and periodic refreshes reject any certificate that does not match.
+  certFingerprint: ""
 
   # Static PEM certificate for single-cluster mode when autoFetchCert is false.
   cert: ""
@@ -88,6 +95,10 @@ serviceAccount:
   create: true
   name: ""
   annotations: {}
+  # Set to "auto" (default) to automatically disable token mounting when no Kubernetes API
+  # calls are needed (namespace listing off, SealedSecret import off, and autoFetchMethod=direct
+  # or autoFetchCert=false). May also be set explicitly to true or false.
+  automountServiceAccountToken: auto
 
 rbac:
   # Create least-privilege ClusterRole / ClusterRoleBinding based on enabled features.

@@ -21,6 +21,7 @@ const (
 	DefaultControllerName     = "sealed-secrets-controller"
 	DefaultControllerNS       = "kube-system"
 	DefaultControllerPort     = "8080"
+	DefaultAutoFetchMethod    = "auto"
 	DefaultCertRefresh        = time.Hour
 	DefaultMaxBodyBytes       = 10 * 1024 * 1024 // 10 MiB
 	DefaultMaxFileSizeBytes   = 1 * 1024 * 1024  // 1 MiB
@@ -39,8 +40,10 @@ type Config struct {
 	CORSOrigins []string
 
 	CertPath              string
+	CertFingerprint       string
 	ClustersFile          string
 	AutoFetch             bool
+	AutoFetchMethod       string
 	ControllerName        string
 	ControllerNamespace   string
 	ControllerPort        string
@@ -168,6 +171,21 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (*Config
 		}
 	}
 
+	autoFetchMethod := strings.ToLower(strings.TrimSpace(get("KUBESEAL_AUTOFETCH_METHOD", DefaultAutoFetchMethod)))
+	if autoFetchMethod == "" {
+		autoFetchMethod = DefaultAutoFetchMethod
+	}
+	switch autoFetchMethod {
+	case "auto", "direct", "k8s-proxy":
+	default:
+		return nil, fmt.Errorf("invalid KUBESEAL_AUTOFETCH_METHOD %q: must be 'auto', 'direct', or 'k8s-proxy'", autoFetchMethod)
+	}
+
+	certFingerprint, err := normalizeFingerprint(get("KUBESEAL_CERT_FINGERPRINT", ""))
+	if err != nil {
+		return nil, fmt.Errorf("invalid KUBESEAL_CERT_FINGERPRINT: %w", err)
+	}
+
 	basicUser := get("BASIC_AUTH_USER", "")
 	basicPass := get("BASIC_AUTH_PASSWORD", "")
 	if (basicUser == "") != (basicPass == "") {
@@ -187,8 +205,10 @@ func LoadFromLookup(lookup func(string) (string, bool), version string) (*Config
 		OriginURL:             originURL,
 		CORSOrigins:           corsOrigins,
 		CertPath:              strings.TrimSpace(get("KUBESEAL_CERT", DefaultCertPath)),
+		CertFingerprint:       certFingerprint,
 		ClustersFile:          strings.TrimSpace(get("KUBESEAL_CLUSTERS_FILE", "")),
 		AutoFetch:             autoFetch,
+		AutoFetchMethod:       autoFetchMethod,
 		ControllerName:        strings.TrimSpace(get("KUBESEAL_CONTROLLER_NAME", DefaultControllerName)),
 		ControllerNamespace:   strings.TrimSpace(get("KUBESEAL_CONTROLLER_NAMESPACE", DefaultControllerNS)),
 		ControllerPort:        controllerPort,
@@ -333,4 +353,45 @@ func parseDurationEnv(lookup func(string) (string, bool), key string, def time.D
 		return 0, fmt.Errorf("invalid duration for %s: %q", key, v)
 	}
 	return d, nil
+}
+
+// normalizeFingerprint normalizes an optional SHA-256 fingerprint (64 hex chars, with or without colons)
+// into uppercase colon-separated form (AA:BB:...) matching crypto.CertInfo.Fingerprint.
+func normalizeFingerprint(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	// Accept optional "SHA256:" or "sha256=" prefixes (e.g. copied from openssl output).
+	upper := strings.ToUpper(s)
+	upper = strings.TrimPrefix(upper, "SHA256 FINGERPRINT=")
+	upper = strings.TrimPrefix(upper, "SHA256:")
+	upper = strings.TrimSpace(upper)
+
+	var hexOnly strings.Builder
+	hexOnly.Grow(64)
+	for i := 0; i < len(upper); i++ {
+		c := upper[i]
+		if c == ':' || c == ' ' {
+			continue
+		}
+		if (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') {
+			hexOnly.WriteByte(c)
+			continue
+		}
+		return "", fmt.Errorf("unexpected character %q in SHA-256 fingerprint", c)
+	}
+	h := hexOnly.String()
+	if len(h) != 64 {
+		return "", fmt.Errorf("expected 64 hex characters (SHA-256), got %d", len(h))
+	}
+	var out strings.Builder
+	out.Grow(64 + 31)
+	for i := 0; i < 64; i += 2 {
+		if i > 0 {
+			out.WriteByte(':')
+		}
+		out.WriteString(h[i : i+2])
+	}
+	return out.String(), nil
 }

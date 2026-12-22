@@ -45,6 +45,8 @@ func TestLoadCustomAndValidation(t *testing.T) {
 		"LOG_FORMAT":                     "json",
 		"ORIGIN_URL":                     "https://example.com/kubeseal/, http://localhost:5173/app",
 		"KUBESEAL_AUTOFETCH":             "true",
+		"KUBESEAL_AUTOFETCH_METHOD":      "k8s-proxy",
+		"KUBESEAL_CERT_FINGERPRINT":      "SHA256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		"KUBESEAL_CONTROLLER_NAME":       "sealed-secrets",
 		"KUBESEAL_CONTROLLER_NAMESPACE":  "kube-system",
 		"KUBESEAL_CONTROLLER_PORT":       "8080",
@@ -69,11 +71,21 @@ func TestLoadCustomAndValidation(t *testing.T) {
 	if cfg.DefaultScope != crypto.ScopeClusterWide {
 		t.Errorf("expected cluster-wide, got %q", cfg.DefaultScope)
 	}
+	if cfg.AutoFetchMethod != "k8s-proxy" {
+		t.Errorf("expected k8s-proxy, got %q", cfg.AutoFetchMethod)
+	}
+	wantFP := "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF"
+	if cfg.CertFingerprint != wantFP {
+		t.Errorf("expected normalized fingerprint %q, got %q", wantFP, cfg.CertFingerprint)
+	}
 
 	badCases := []map[string]string{
 		{"LOG_FORMAT": "xml"},
 		{"LOG_LEVEL": "TRACE"},
 		{"KUBESEAL_AUTOFETCH": "maybe"},
+		{"KUBESEAL_AUTOFETCH_METHOD": "ftp"},
+		{"KUBESEAL_CERT_FINGERPRINT": "deadbeef"},
+		{"KUBESEAL_CERT_FINGERPRINT": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"},
 		{"DEFAULT_SCOPE": "invalid"},
 		{"BASE_PATH": "no-leading-slash"},
 		{"BASE_PATH": "/bad/../path"},

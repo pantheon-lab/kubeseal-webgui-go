@@ -198,18 +198,31 @@ func TestBasePathAndBasicAuth(t *testing.T) {
 		c.BasicAuthPassword = "correct-horse-battery-staple"
 	})
 
-	// Root healthz bypasses basic auth and works under BASE_PATH
-	rHealth := httptest.NewRecorder()
-	srv.ServeHTTP(rHealth, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if rHealth.Code != http.StatusOK {
-		t.Fatalf("GET /healthz expected 200, got %d", rHealth.Code)
+	// Root and basePath health probes bypass basic auth
+	for _, p := range []string{"/healthz", "/readyz", "/kubeseal/healthz", "/kubeseal/readyz"} {
+		rHealth := httptest.NewRecorder()
+		srv.ServeHTTP(rHealth, httptest.NewRequest(http.MethodGet, p, nil))
+		if rHealth.Code != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", p, rHealth.Code)
+		}
 	}
 
-	// Unauthenticated request to /kubeseal/ returns 401
-	rUnauth := httptest.NewRecorder()
-	srv.ServeHTTP(rUnauth, httptest.NewRequest(http.MethodGet, "/kubeseal/", nil))
-	if rUnauth.Code != http.StatusUnauthorized {
-		t.Fatalf("GET /kubeseal/ without auth expected 401, got %d", rUnauth.Code)
+	// Paths that merely end in /healthz or /readyz MUST NOT bypass basic auth
+	for _, p := range []string{"/kubeseal/", "/kubeseal/sealed-secrets/healthz", "/kubeseal/sealed-secrets/readyz"} {
+		rUnauth := httptest.NewRecorder()
+		srv.ServeHTTP(rUnauth, httptest.NewRequest(http.MethodGet, p, nil))
+		if rUnauth.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s without auth expected 401, got %d", p, rUnauth.Code)
+		}
+	}
+
+	// Wrong password length still returns 401
+	badAuthReq := httptest.NewRequest(http.MethodGet, "/kubeseal/config.json", nil)
+	badAuthReq.SetBasicAuth("ops", "short")
+	rBadAuth := httptest.NewRecorder()
+	srv.ServeHTTP(rBadAuth, badAuthReq)
+	if rBadAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /kubeseal/config.json with wrong password expected 401, got %d", rBadAuth.Code)
 	}
 
 	// Authenticated request succeeds

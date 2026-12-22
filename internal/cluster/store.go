@@ -202,6 +202,9 @@ func (s *Store) RefreshInClusterCert(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("parse fetched certificate from %s: %w", source, err)
 	}
+	if err := s.verifyPinnedFingerprint(info); err != nil {
+		return fmt.Errorf("fetched certificate from %s rejected: %w", source, err)
+	}
 
 	s.mu.Lock()
 	c := s.byName[s.inClusterKey]
@@ -275,6 +278,9 @@ func (s *Store) resolveCert(ctx context.Context, c *Cluster) (*crypto.CertInfo, 
 		if err != nil {
 			return nil, fmt.Errorf("parse auto-fetched certificate from %s: %w", source, err)
 		}
+		if err := s.verifyPinnedFingerprint(info); err != nil {
+			return nil, fmt.Errorf("auto-fetched certificate from %s rejected: %w", source, err)
+		}
 		s.logger.Info("auto-fetched sealing certificate", "cluster", c.Name, "source", source)
 		return info, nil
 	}
@@ -290,7 +296,22 @@ func (s *Store) resolveCert(ctx context.Context, c *Cluster) (*crypto.CertInfo, 
 	if err != nil {
 		return nil, fmt.Errorf("parse certificate file %q: %w", c.CertPath, err)
 	}
+	if c.InCluster {
+		if err := s.verifyPinnedFingerprint(info); err != nil {
+			return nil, fmt.Errorf("certificate file %q rejected: %w", c.CertPath, err)
+		}
+	}
 	return info, nil
+}
+
+func (s *Store) verifyPinnedFingerprint(info *crypto.CertInfo) error {
+	if s.cfg.CertFingerprint == "" || info == nil {
+		return nil
+	}
+	if info.Fingerprint != s.cfg.CertFingerprint {
+		return fmt.Errorf("SHA-256 fingerprint mismatch: got %s, expected pinned %s", info.Fingerprint, s.cfg.CertFingerprint)
+	}
+	return nil
 }
 
 func (s *Store) fetchControllerCertWithRetry(ctx context.Context) ([]byte, string, error) {
@@ -321,27 +342,54 @@ func (s *Store) fetchControllerCertWithRetry(ctx context.Context) ([]byte, strin
 }
 
 func (s *Store) fetchControllerCert(ctx context.Context) ([]byte, string, error) {
-	// 1. Explicit controller URL override (if set) or direct cluster-internal Service HTTP.
-	directURL := s.cfg.ControllerURL
-	if directURL == "" {
-		hostPort := net.JoinHostPort(
-			fmt.Sprintf("%s.%s.svc", s.cfg.ControllerName, s.cfg.ControllerNamespace),
+	method := s.cfg.AutoFetchMethod
+	if method == "" {
+		method = config.DefaultAutoFetchMethod
+	}
+
+	// Explicit KUBESEAL_CONTROLLER_URL always uses direct HTTP(S) to that URL.
+	if s.cfg.ControllerURL != "" {
+		pemBytes, err := s.httpGetCert(ctx, s.cfg.ControllerURL)
+		if err != nil {
+			return nil, "", err
+		}
+		return pemBytes, s.cfg.ControllerURL, nil
+	}
+
+	// k8s-proxy mode: fetch exclusively via TLS-authenticated Kubernetes API server proxy.
+	if method == "k8s-proxy" {
+		if s.k8sClient == nil {
+			return nil, "", errors.New("k8s-proxy auto-fetch requested, but in-cluster Kubernetes client is unavailable")
+		}
+		proxyBytes, proxyErr := s.k8sClient.FetchControllerCertViaProxy(
+			ctx,
+			s.cfg.ControllerNamespace,
+			s.cfg.ControllerName,
 			s.cfg.ControllerPort,
 		)
-		directURL = "http://" + hostPort + "/v1/cert.pem"
+		if proxyErr != nil {
+			return nil, "", fmt.Errorf("k8s API proxy fetch failed: %w", proxyErr)
+		}
+		return proxyBytes, "k8s-api-proxy", nil
 	}
+
+	// 1. Direct cluster-internal Service HTTP.
+	hostPort := net.JoinHostPort(
+		fmt.Sprintf("%s.%s.svc", s.cfg.ControllerName, s.cfg.ControllerNamespace),
+		s.cfg.ControllerPort,
+	)
+	directURL := "http://" + hostPort + "/v1/cert.pem"
 
 	pemBytes, directErr := s.httpGetCert(ctx, directURL)
 	if directErr == nil {
 		return pemBytes, directURL, nil
 	}
 
-	// If the user explicitly configured KUBESEAL_CONTROLLER_URL, do not silently fall back.
-	if s.cfg.ControllerURL != "" {
+	if method == "direct" {
 		return nil, "", directErr
 	}
 
-	// 2. Fallback to Kubernetes API Server service proxy (same path `kubeseal --fetch-cert` uses).
+	// 2. Auto mode fallback: Kubernetes API Server service proxy (same path `kubeseal --fetch-cert` uses).
 	if s.k8sClient != nil {
 		proxyBytes, proxyErr := s.k8sClient.FetchControllerCertViaProxy(
 			ctx,

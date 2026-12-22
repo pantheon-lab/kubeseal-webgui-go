@@ -1,4 +1,6 @@
 {{- $defaultScope := include "kubeseal-webgui.validateDefaultScope" . -}}
+{{- $autoFetchMethod := include "kubeseal-webgui.validateAutoFetchMethod" . -}}
+{{- $automountToken := include "kubeseal-webgui.automountToken" . -}}
 {{- include "kubeseal-webgui.validateClusters" . -}}
 {{- $hasSingleStaticCert := and (not .Values.sealedSecrets.certs) (not .Values.sealedSecrets.autoFetchCert) (not (empty .Values.sealedSecrets.cert)) -}}
 apiVersion: apps/v1
@@ -19,6 +21,7 @@ spec:
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+      {{- if or .Values.podAnnotations .Values.sealedSecrets.certs $hasSingleStaticCert }}
       annotations:
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -29,8 +32,10 @@ spec:
         {{- if $hasSingleStaticCert }}
         checksum/cert: {{ include (print $.Template.BasePath "/configmap-cert.yaml") . | sha256sum | quote }}
         {{- end }}
+      {{- end }}
     spec:
       serviceAccountName: {{ include "kubeseal-webgui.serviceAccountName" . }}
+      automountServiceAccountToken: {{ $automountToken }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -95,6 +100,8 @@ spec:
             {{- if .Values.sealedSecrets.autoFetchCert }}
             - name: KUBESEAL_AUTOFETCH
               value: "true"
+            - name: KUBESEAL_AUTOFETCH_METHOD
+              value: {{ $autoFetchMethod | quote }}
             - name: KUBESEAL_CONTROLLER_NAME
               value: {{ .Values.sealedSecrets.controllerName | quote }}
             - name: KUBESEAL_CONTROLLER_NAMESPACE
@@ -109,6 +116,10 @@ spec:
             - name: KUBESEAL_CERT_REFRESH_INTERVAL
               value: {{ .Values.sealedSecrets.certRefreshInterval | quote }}
             {{- end }}
+            {{- end }}
+            {{- if .Values.sealedSecrets.certFingerprint }}
+            - name: KUBESEAL_CERT_FINGERPRINT
+              value: {{ .Values.sealedSecrets.certFingerprint | quote }}
             {{- end }}
             {{- if $hasSingleStaticCert }}
             - name: KUBESEAL_CERT

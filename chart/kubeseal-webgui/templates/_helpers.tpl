@@ -58,6 +58,29 @@ true
 {{- $scope -}}
 {{- end -}}
 
+{{- define "kubeseal-webgui.validateAutoFetchMethod" -}}
+{{- $method := .Values.sealedSecrets.autoFetchMethod | default "auto" -}}
+{{- if not (has $method (list "auto" "direct" "k8s-proxy")) -}}
+{{- fail (printf "Invalid sealedSecrets.autoFetchMethod %q: must be 'auto', 'direct', or 'k8s-proxy'" $method) -}}
+{{- end -}}
+{{- $method -}}
+{{- end -}}
+
+{{- define "kubeseal-webgui.automountToken" -}}
+{{- $mode := .Values.serviceAccount.automountServiceAccountToken -}}
+{{- if kindIs "bool" $mode -}}
+{{- $mode -}}
+{{- else -}}
+{{- $method := .Values.sealedSecrets.autoFetchMethod | default "auto" -}}
+{{- $needsK8sForCert := and .Values.sealedSecrets.autoFetchCert (ne $method "direct") (empty .Values.sealedSecrets.controllerUrl) -}}
+{{- if or .Values.enableNamespaceListing .Values.enableExistingSealedSecretLoading $needsK8sForCert -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "kubeseal-webgui.validateClusters" -}}
 {{- $certs := .Values.sealedSecrets.certs -}}
 {{- if $certs -}}

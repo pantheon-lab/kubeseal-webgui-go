@@ -36,12 +36,15 @@ helm upgrade --install kubeseal-webgui ./chart/kubeseal-webgui \
 | `enableNamespaceListing` | `true` | Populate namespace picker from cluster (`list namespaces` RBAC) |
 | `enableExistingSealedSecretLoading` | `false` | Allow importing key names from existing `SealedSecret` objects |
 | `sealedSecrets.autoFetchCert` | `true` | Fetch controller public certificate in-memory on startup |
+| `sealedSecrets.autoFetchMethod` | `auto` | Auto-fetch transport: `auto`, `direct`, or `k8s-proxy` |
+| `sealedSecrets.certFingerprint` | `""` | Optional expected SHA-256 certificate fingerprint pin |
 | `sealedSecrets.controllerName` | `sealed-secrets-controller` | Sealed Secrets controller Service name |
 | `sealedSecrets.controllerNamespace` | `kube-system` | Sealed Secrets controller namespace |
 | `sealedSecrets.controllerPort` | `8080` | Sealed Secrets controller HTTP port |
 | `sealedSecrets.certRefreshInterval` | `1h` | Periodic certificate refresh interval (`0` to disable) |
 | `sealedSecrets.cert` | `""` | Inline PEM certificate when `autoFetchCert=false` |
 | `sealedSecrets.certs` | `[]` | Multi-cluster list (`name`, `cert`, optional `inCluster: true`) |
+| `serviceAccount.automountServiceAccountToken` | `auto` | Automatically `false` when no Kubernetes API access is needed (or explicit `true`/`false`) |
 | `basicAuth.enabled` | `false` | Enable built-in HTTP Basic Auth backed by `basicAuth.existingSecret` |
 | `ingress.enabled` | `false` | Create a Kubernetes `Ingress` |
 | `route.enabled` | `false` | Create an OpenShift `Route` |
