@@ -1,0 +1,18 @@
+apiVersion: v2
+name: kubeseal-webgui
+description: Secure, single-binary Go web UI and API for Bitnami Sealed Secrets
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/pantheon-lab/kubeseal-webgui-go
+sources:
+  - https://github.com/pantheon-lab/kubeseal-webgui-go
+keywords:
+  - kubernetes
+  - sealed-secrets
+  - kubeseal
+  - security
+  - gitops
+maintainers:
+  - name: Pantheon Lab
+    url: https://github.com/pantheon-lab

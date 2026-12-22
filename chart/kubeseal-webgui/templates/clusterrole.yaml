@@ -1,0 +1,19 @@
+{{- if include "kubeseal-webgui.needsClusterRole" . }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubeseal-webgui.fullname" . }}
+  labels:
+    {{- include "kubeseal-webgui.labels" . | nindent 4 }}
+rules:
+  {{- if .Values.enableNamespaceListing }}
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["list"]
+  {{- end }}
+  {{- if .Values.enableExistingSealedSecretLoading }}
+  - apiGroups: ["bitnami.com"]
+    resources: ["sealedsecrets"]
+    verbs: ["get", "list"]
+  {{- end }}
+{{- end }}

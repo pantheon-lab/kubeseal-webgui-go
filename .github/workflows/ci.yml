@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+      - name: Vet
+        run: go vet ./...
+      - name: Test with race detector
+        run: go test -v -race -coverprofile=coverage.out ./...
+      - name: Build static binary
+        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/kubeseal-webgui ./cmd/kubeseal-webgui
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint Helm chart
+        run: helm lint chart/kubeseal-webgui
+      - name: Render default & feature matrix templates
+        run: |
+          helm template test chart/kubeseal-webgui >/dev/null
+          helm template test chart/kubeseal-webgui \
+            --set sealedSecrets.autoFetchCert=true \
+            --set enableExistingSealedSecretLoading=true \
+            --set ingress.enabled=true \
+            --set 'ingress.hosts[0].host=kubeseal.example.com' \
+            --set 'ingress.hosts[0].paths[0].path=/' \
+            --set 'ingress.tls[0].secretName=tls-secret' \
+            --set 'ingress.tls[0].hosts[0]=kubeseal.example.com' >/dev/null
+          helm template test chart/kubeseal-webgui \
+            --set enableNamespaceListing=false \
+            --set enableExistingSealedSecretLoading=false \
+            --set sealedSecrets.autoFetchCert=false >/dev/null
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build container image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: kubeseal-webgui-go:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

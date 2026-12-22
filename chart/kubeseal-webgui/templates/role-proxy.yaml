@@ -1,0 +1,32 @@
+{{- if and .Values.rbac.create .Values.rbac.createServiceProxyRole .Values.sealedSecrets.autoFetchCert }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "kubeseal-webgui.fullname" . }}-cert-proxy
+  namespace: {{ .Values.sealedSecrets.controllerNamespace }}
+  labels:
+    {{- include "kubeseal-webgui.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames:
+      - {{ .Values.sealedSecrets.controllerName | quote }}
+      - {{ printf "http:%s:%d" .Values.sealedSecrets.controllerName (int .Values.sealedSecrets.controllerPort) | quote }}
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "kubeseal-webgui.fullname" . }}-cert-proxy
+  namespace: {{ .Values.sealedSecrets.controllerNamespace }}
+  labels:
+    {{- include "kubeseal-webgui.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "kubeseal-webgui.fullname" . }}-cert-proxy
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubeseal-webgui.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

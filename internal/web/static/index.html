@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kubeseal-webgui</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <div class="brand">
+        <img src="favicon.svg" alt="" class="brand__logo" width="32" height="32">
+        <div class="brand__text">
+          <div class="brand__title-row">
+            <h1 class="brand__title">kubeseal-webgui</h1>
+            <span id="display-name-badge" class="badge badge--accent hidden"></span>
+          </div>
+          <p class="brand__subtitle">Seal Kubernetes Secrets in-flight with native Go cryptography</p>
+        </div>
+      </div>
+
+      <div class="topbar__actions">
+        <button type="button" id="cert-pill" class="cert-pill hidden" title="Click to copy active certificate SHA-256 fingerprint">
+          <span class="cert-pill__dot" aria-hidden="true"></span>
+          <span id="cert-pill-label" class="cert-pill__label"></span>
+        </button>
+        <button type="button" id="theme-toggle" class="icon-btn" aria-label="Toggle color theme" title="Toggle light/dark mode">
+          <span id="theme-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="blocking-banner" class="alert alert--error hidden" role="alert"></div>
+
+    <!-- Form View -->
+    <section id="form-view" aria-label="Create SealedSecret">
+      <form id="seal-form" autocomplete="off" novalidate>
+        <!-- Target Panel -->
+        <div class="panel">
+          <div class="panel__header">
+            <h2 class="panel__title">Target</h2>
+            <span class="panel__hint">Choose cluster, scope, namespace, and secret name</span>
+          </div>
+
+          <!-- Cluster selector (shown when multiple clusters are configured) -->
+          <div id="cluster-section" class="field-group hidden">
+            <label for="cluster-select" class="field-label">
+              Cluster
+              <span class="field-label__note">Determines which controller public certificate seals the secret</span>
+            </label>
+            <div class="cluster-row">
+              <select id="cluster-select" class="input select"></select>
+              <span id="cluster-incluster-tag" class="badge hidden">in-cluster</span>
+            </div>
+            <div id="cluster-meta" class="field-help mono"></div>
+          </div>
+
+          <!-- Scope selector -->
+          <div class="field-group">
+            <span id="scope-label" class="field-label">Scope</span>
+            <div class="scope-row">
+              <div class="segmented" role="group" aria-labelledby="scope-label" id="scope-group">
+                <button type="button" class="segmented__btn" data-scope="strict" aria-pressed="true">strict</button>
+                <button type="button" class="segmented__btn" data-scope="namespace-wide" aria-pressed="false">namespace-wide</button>
+                <button type="button" class="segmented__btn" data-scope="cluster-wide" aria-pressed="false">cluster-wide</button>
+              </div>
+              <p id="scope-description" class="scope-desc" aria-live="polite"></p>
+            </div>
+          </div>
+
+          <!-- Namespace & Secret Name -->
+          <div class="grid-2">
+            <!-- Namespace Column -->
+            <div class="field-group">
+              <label for="namespace-input" class="field-label" id="namespace-label">Namespace name</label>
+              <div class="combobox" id="namespace-combobox">
+                <input
+                  id="namespace-input"
+                  type="text"
+                  class="input"
+                  placeholder="Select or type namespace..."
+                  autocomplete="off"
+                  spellcheck="false"
+                  role="combobox"
+                  aria-expanded="false"
+                  aria-controls="namespace-listbox"
+                  aria-autocomplete="list"
+                >
+                <button type="button" id="namespace-clear-btn" class="input-clear hidden" aria-label="Clear namespace">&times;</button>
+                <div id="namespace-listbox" class="listbox hidden" role="listbox" aria-label="Namespaces"></div>
+              </div>
+              <div id="namespace-error" class="field-error hidden" role="alert"></div>
+
+              <label id="new-namespace-wrap" class="checkbox-row hidden">
+                <input type="checkbox" id="new-namespace-checkbox">
+                <span>Namespace does not exist yet</span>
+              </label>
+
+              <!-- Additional namespaces -->
+              <div id="additional-ns-wrap" class="additional-ns hidden">
+                <label for="additional-ns-input" class="field-label field-label--sm">
+                  Also seal for these namespaces <span class="muted">(optional)</span>
+                </label>
+                <div class="chips-input" id="additional-ns-box">
+                  <div id="additional-ns-chips" class="chips-list"></div>
+                  <input
+                    id="additional-ns-input"
+                    type="text"
+                    class="chips-input__field"
+                    placeholder="Add namespace & press Enter"
+                    list="additional-ns-datalist"
+                    autocomplete="off"
+                    spellcheck="false"
+                  >
+                  <datalist id="additional-ns-datalist"></datalist>
+                </div>
+                <div id="additional-ns-error" class="field-error hidden" role="alert"></div>
+              </div>
+            </div>
+
+            <!-- Secret Name Column -->
+            <div class="field-group">
+              <label for="secret-name-input" class="field-label" id="secret-name-label">Secret name</label>
+              <div class="input-wrap">
+                <input
+                  id="secret-name-input"
+                  type="text"
+                  class="input"
+                  placeholder="e.g. my-app-secrets"
+                  autocomplete="off"
+                  spellcheck="false"
+                >
+                <button type="button" id="secret-name-clear-btn" class="input-clear hidden" aria-label="Clear secret name">&times;</button>
+              </div>
+              <div id="secret-name-hint" class="field-help hidden"></div>
+              <div id="secret-name-error" class="field-error hidden" role="alert"></div>
+              <button type="button" id="secret-name-suggestion" class="suggestion-btn hidden"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Key-Value Pairs Panel -->
+        <div class="panel drop-host" id="pairs-panel">
+          <div id="drop-overlay" class="drop-overlay hidden" aria-hidden="true">
+            <div class="drop-overlay__card">Drop <code>.env</code> or files here to import</div>
+          </div>
+
+          <div class="panel__header panel__header--wrap">
+            <div class="panel__title-wrap">
+              <h2 class="panel__title">Key-value pairs</h2>
+              <span id="pairs-count" class="count-badge">1</span>
+            </div>
+            <div class="panel__actions">
+              <button type="button" id="import-dotenv-btn" class="btn btn--ghost btn--sm">Import .env</button>
+              <button type="button" id="import-existing-btn" class="btn btn--ghost btn--sm hidden">Import existing SealedSecret</button>
+              <button type="button" id="remove-all-btn" class="btn btn--ghost btn--sm btn--danger-hover">Remove all</button>
+            </div>
+          </div>
+
+          <div id="pairs-list" class="pairs-list"></div>
+
+          <button type="button" id="add-pair-btn" class="add-pair-btn">+ Add key-value pair</button>
+          <p class="drop-tip">Tip: Drag &amp; drop a <code>.env</code> file to bulk-import pairs, or drop any file (e.g. TLS cert, JSON) to seal it as a binary key.</p>
+        </div>
+
+        <!-- Action Bar -->
+        <div class="panel action-bar">
+          <div class="action-bar__status" id="ready-status">
+            <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+            <span id="status-text">Complete required fields to encrypt</span>
+          </div>
+          <div class="action-bar__submit">
+            <span id="shortcut-hint" class="shortcut-hint" aria-hidden="true"></span>
+            <button type="submit" id="encrypt-btn" class="btn btn--primary btn--lg" disabled>
+              <span id="encrypt-btn-label">Encrypt</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Results View -->
+    <section id="results-view" class="hidden" aria-label="Sealed Secret Results">
+      <div id="results-container" class="results-stack"></div>
+
+      <div class="panel result-nav">
+        <button type="button" id="edit-secrets-btn" class="btn btn--ghost">Edit Secrets</button>
+        <button type="button" id="clear-results-btn" class="btn btn--ghost">Clear &amp; Start Over</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <span id="footer-version" class="muted">kubeseal-webgui</span>
+      <span class="muted">Secrets are encrypted in-memory and never stored or logged.</span>
+    </div>
+  </footer>
+
+  <!-- Import .env Modal -->
+  <dialog id="dotenv-dialog" class="modal">
+    <div class="modal__box">
+      <div class="modal__header">
+        <h3 class="modal__title">Import .env pairs</h3>
+        <button type="button" class="icon-btn modal__close" data-close-dialog="dotenv-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal__body">
+        <label for="dotenv-textarea" class="field-label">Paste <code>KEY=VALUE</code> lines or select a <code>.env</code> file</label>
+        <textarea id="dotenv-textarea" class="input textarea mono" rows="8" placeholder="DATABASE_URL=postgres://...&#10;API_KEY=&quot;secret-value&quot;" spellcheck="false"></textarea>
+        <div class="modal__file-row">
+          <input type="file" id="dotenv-file-input" class="file-hidden" accept=".env,text/plain">
+          <button type="button" id="dotenv-pick-file-btn" class="btn btn--ghost btn--sm">Choose .env file</button>
+          <span id="dotenv-preview-count" class="muted"></span>
+        </div>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="dotenv-dialog">Cancel</button>
+        <button type="button" id="dotenv-apply-btn" class="btn btn--primary">Import pairs</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Import Existing SealedSecret Modal -->
+  <dialog id="existing-dialog" class="modal">
+    <div class="modal__box">
+      <div class="modal__header">
+        <h3 class="modal__title">Import keys from existing SealedSecret</h3>
+        <button type="button" class="icon-btn modal__close" data-close-dialog="existing-dialog" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal__body">
+        <p class="muted modal__desc">
+          Select an existing <code>SealedSecret</code> in namespace <strong id="existing-ns-label"></strong> to pre-fill its secret name and key names. Existing values are encrypted in-cluster and cannot be decrypted here.
+        </p>
+        <input type="text" id="existing-search-input" class="input" placeholder="Filter SealedSecrets..." autocomplete="off">
+        <div id="existing-list" class="existing-list"></div>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--ghost" data-close-dialog="existing-dialog">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Confirm Overwrite Modal -->
+  <dialog id="confirm-dialog" class="modal">
+    <div class="modal__box modal__box--sm">
+      <div class="modal__header">
+        <h3 class="modal__title">Replace key list?</h3>
+      </div>
+      <div class="modal__body">
+        <p id="confirm-message" class="muted">This will replace the current key-value list with keys from the selected SealedSecret.</p>
+      </div>
+      <div class="modal__footer">
+        <button type="button" id="confirm-cancel-btn" class="btn btn--ghost">Cancel</button>
+        <button type="button" id="confirm-ok-btn" class="btn btn--primary">Continue</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

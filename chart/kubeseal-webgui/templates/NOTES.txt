@@ -1,0 +1,17 @@
+kubeseal-webgui (Go) has been deployed!
+
+{{- if .Values.ingress.enabled }}
+Access the web UI at:
+{{- range $host := .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
+  {{- end }}
+{{- end }}
+{{- else if .Values.route.enabled }}
+Access the web UI via the OpenShift Route:
+  oc get route {{ include "kubeseal-webgui.fullname" . }} -n {{ .Release.Namespace }}
+{{- else }}
+Port-forward to access the web UI locally:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "kubeseal-webgui.fullname" . }} 8080:{{ .Values.service.port }}
+  open http://localhost:8080{{ if ne .Values.basePath "/" }}{{ .Values.basePath }}/{{ end }}
+{{- end }}

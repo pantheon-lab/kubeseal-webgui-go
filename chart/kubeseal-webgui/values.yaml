@@ -1,0 +1,161 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/pantheon-lab/kubeseal-webgui-go
+  pullPolicy: IfNotPresent
+  # Defaults to Chart appVersion if empty.
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+commonLabels: {}
+podAnnotations: {}
+podLabels: {}
+
+# Display badge shown in the UI header and browser title (e.g. "k8s-aidol-prod").
+displayName: ""
+
+# Default encryption scope selected in the UI: "strict", "namespace-wide", or "cluster-wide".
+defaultScope: strict
+
+# Allow the UI to list cluster namespaces (adds `list namespaces` to ClusterRole when rbac.create=true).
+enableNamespaceListing: true
+
+# Allow importing secret name & key names from existing SealedSecrets in a namespace
+# (adds `get, list sealedsecrets` on bitnami.com to ClusterRole when rbac.create=true).
+enableExistingSealedSecretLoading: false
+
+# Optional subpath if served behind a prefix (e.g. "/kubeseal-webgui").
+basePath: "/"
+
+# Optional public API URL for the UI. Leave empty to use relative paths (recommended).
+apiUrl: ""
+
+# Optional CORS allowed origin(s), comma-separated (leave empty when UI & API share origin).
+originUrl: ""
+
+logging:
+  level: INFO
+  # "text" or "json"
+  format: text
+
+limits:
+  maxBodyBytes: 10485760    # 10 MiB
+  maxFileSizeBytes: 1048576 # 1 MiB
+
+# Optional built-in HTTP Basic Auth (prefer referencing an existing Secret).
+basicAuth:
+  enabled: false
+  # Name of an existing Secret containing keys `username` and `password`.
+  existingSecret: ""
+  usernameKey: username
+  passwordKey: password
+
+# Additional environment variables as a map of KEY: VALUE.
+extraEnv: {}
+
+# Sealed Secrets controller & certificate configuration.
+sealedSecrets:
+  # Fetch the controller public certificate in-memory on startup (and refresh periodically).
+  autoFetchCert: true
+  controllerName: sealed-secrets-controller
+  controllerNamespace: kube-system
+  controllerPort: 8080
+  # Optional explicit HTTP(S) URL for /v1/cert.pem. Overrides direct svc DNS discovery.
+  controllerUrl: ""
+  # Background refresh interval for auto-fetched certs (e.g. "1h", or "0" to disable).
+  certRefreshInterval: "1h"
+
+  # Static PEM certificate for single-cluster mode when autoFetchCert is false.
+  cert: ""
+
+  # Optional multi-cluster configuration. Leave empty for single-cluster mode.
+  # Each entry requires `name` (lowercase DNS label) and `cert` (PEM) unless
+  # `inCluster: true` with `autoFetchCert: true`.
+  # Example:
+  # certs:
+  #   - name: staging
+  #     inCluster: true
+  #   - name: prod
+  #     cert: |
+  #       -----BEGIN CERTIFICATE-----
+  #       ...
+  certs: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  # Create least-privilege ClusterRole / ClusterRoleBinding based on enabled features.
+  create: true
+  # Optional namespaced Role in sealedSecrets.controllerNamespace granting `get` on
+  # `services/proxy` for controllerName (only needed if direct ClusterIP HTTP is blocked
+  # by NetworkPolicy and K8s API proxy fallback is required).
+  createServiceProxyRole: false
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Either configure `hosts` (recommended, supports multiple hostnames):
+  hosts: []
+  #   - host: kubeseal.example.com
+  #     paths:
+  #       - path: /
+  #         pathType: Prefix
+  # And standard Kubernetes `tls` entries:
+  tls: []
+  #   - secretName: kubeseal-tls
+  #     hosts:
+  #       - kubeseal.example.com
+
+route:
+  enabled: false
+  annotations: {}
+  hostname: ""
+  path: "/"
+  tls:
+    enabled: true
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+
+# Hardened defaults for the scratch non-root Go binary (UID/GID 65532).
+# Set `enabled: false` on platforms like OpenShift where SCC assigns UIDs automatically.
+podSecurityContext:
+  enabled: true
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  enabled: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    memory: 64Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraVolumes: []
+extraVolumeMounts: []

@@ -1,0 +1,9 @@
+kubeseal-webgui-go
+Copyright 2026 Pantheon Lab
+
+This project is an independent, clean-room Go rewrite inspired by the API
+contract and user experience of Jaydee94/kubeseal-webgui
+(https://github.com/Jaydee94/kubeseal-webgui, licensed under Apache-2.0),
+and implements the hybrid RSA-OAEP + AES-256-GCM encryption format specified
+by Bitnami Sealed Secrets (https://github.com/bitnami-labs/sealed-secrets,
+licensed under Apache-2.0).

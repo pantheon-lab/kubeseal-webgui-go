@@ -1,0 +1,10 @@
+.git
+.github
+chart
+bin
+dist
+*.pem
+*.key
+.DS_Store
+README.md
+Makefile
